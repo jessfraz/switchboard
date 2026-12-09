@@ -73,8 +73,8 @@ pub struct CallRequest {
     pub max_duration_seconds: u64,
 }
 
-fn default_duration() -> u64 {
-    600
+pub(crate) fn default_duration() -> u64 {
+    3600
 }
 
 pub struct AuthorizedCall(CallRequest);

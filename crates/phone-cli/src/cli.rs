@@ -14,7 +14,7 @@ use serde::Serialize;
 
 use crate::{
     config::Config,
-    domain::{AuthorizedCall, CallId, CallRequest, TerminationReason},
+    domain::{default_duration, AuthorizedCall, CallId, CallRequest, TerminationReason},
     error::CallError,
     journal::{Journal, Record},
     livekit::LiveKitBackend,
@@ -66,7 +66,7 @@ struct CallArgs {
     /// Whose assistant is calling; defaults to caller_name in the configuration.
     #[arg(long)]
     caller_name: Option<String>,
-    /// Whole-call limit, including holds; defaults to config or 600 seconds.
+    /// Whole-call limit, including holds; defaults to config or one hour.
     #[arg(long)]
     max_duration_seconds: Option<u64>,
 }
@@ -131,7 +131,10 @@ impl CallArgs {
             caller_name: self.caller_name.or_else(|| config.caller_name.clone()).ok_or_else(|| {
                 CallError::Configuration("set caller_name in the configuration or pass --caller-name".into())
             })?,
-            max_duration_seconds: self.max_duration_seconds.or(config.max_duration_seconds).unwrap_or(600),
+            max_duration_seconds: self
+                .max_duration_seconds
+                .or(config.max_duration_seconds)
+                .unwrap_or_else(default_duration),
         })
     }
 }
@@ -163,7 +166,7 @@ impl RunArgs {
                     .caller_name
                     .clone()
                     .ok_or_else(|| CallError::InvalidRequest("caller_name is required".into()))?,
-                max_duration_seconds: self.max_duration_seconds.unwrap_or(600),
+                max_duration_seconds: self.max_duration_seconds.unwrap_or_else(default_duration),
             })
         }
     }

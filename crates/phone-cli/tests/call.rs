@@ -102,7 +102,7 @@ fn call_flags_override_configured_identity_and_duration() {
 }
 
 #[test]
-fn call_keeps_the_ten_minute_default_when_duration_is_not_configured() {
+fn call_uses_a_one_hour_default_when_duration_is_not_configured() {
     let fixture = Fixture::new("");
     let output = fixture
         .command()
@@ -111,7 +111,7 @@ fn call_keeps_the_ten_minute_default_when_duration_is_not_configured() {
         .expect("run phone CLI");
     let request = fixture.recorded_request(&output);
     assert_eq!(request.caller_name, "Alex");
-    assert_eq!(request.max_duration_seconds, 600);
+    assert_eq!(request.max_duration_seconds, 3600);
 }
 
 #[test]
@@ -164,5 +164,5 @@ fn run_keeps_its_approval_requirement_and_explicit_request_values() {
         .expect("run approved phone CLI");
     let request = fixture.recorded_request(&output);
     assert_eq!(request.caller_name, "Sam");
-    assert_eq!(request.max_duration_seconds, 600);
+    assert_eq!(request.max_duration_seconds, 3600);
 }

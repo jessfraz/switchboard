@@ -85,7 +85,7 @@ impl<'a> RunRequest<'a> {
         }
         let max_duration_seconds = args
             .value("max-duration-seconds")
-            .unwrap_or("600")
+            .unwrap_or("3600")
             .parse::<u64>()
             .map_err(|_| Error::InvalidArguments("max-duration-seconds must be an integer".into()))?;
         if !(30..=3600).contains(&max_duration_seconds) {

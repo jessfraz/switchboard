@@ -61,7 +61,7 @@ fn call_plans_require_exact_approval_and_cli_accepts_the_serialized_request() {
     let authorized = consumed.authorize(true).expect("CLI validation");
     assert_eq!(authorized.request().call_id.to_string(), "op_test_call");
     assert_eq!(authorized.request().task, input.task);
-    assert_eq!(authorized.request().max_duration_seconds, 600);
+    assert_eq!(authorized.request().max_duration_seconds, 3600);
 }
 
 #[test]

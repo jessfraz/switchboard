@@ -64,7 +64,7 @@ must be absolute, without `~` expansion. Keep the state directory private
 ```toml
 backend = "livekit"
 caller_name = "Alex"
-max_duration_seconds = 600
+max_duration_seconds = 3600
 transcript_recipient = "age1...your-complete-public-recipient"
 state_dir = "/absolute/path/to/private/phone/calls"
 worker_project = "/absolute/path/to/switchboard/workers/livekit-phone"
@@ -170,7 +170,7 @@ op run --env-file "$HOME/.config/phone/runtime.env" -- \
 The `call` command authorizes and starts that call without another approval
 flag. Your configured `caller_name` supplies whose assistant is calling;
 `--caller-name` overrides it for one call. `max_duration_seconds` defaults to
-600 and includes hold time, with an allowed range of 30 to 3600 seconds.
+3600 (one hour) and includes hold time, with an allowed range of 30 to 3600 seconds.
 `--max-duration-seconds` overrides that setting for one call. Model, voice,
 trunk, worker, and transcript settings come from the same phone configuration.
 
