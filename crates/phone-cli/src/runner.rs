@@ -1,8 +1,10 @@
 use std::time::{Duration, Instant};
 
-use crate::domain::{AuthorizedCall, CallBackend, CallEvent, CallOutcome, TerminationReason};
-use crate::error::CallError;
-use crate::journal::{Journal, Record};
+use crate::{
+    domain::{AuthorizedCall, CallBackend, CallEvent, CallOutcome, TerminationReason},
+    error::CallError,
+    journal::{Journal, Record},
+};
 
 // Leave room for the worker's in-flight dial RPC and bounded model, transcript,
 // room, and client cleanup (47 seconds total), including GPT-Live finalization.
@@ -123,6 +125,7 @@ pub fn run(
             CallEvent::Ready if matches!(phase, Phase::Starting) => phase = Phase::Ready,
             CallEvent::Dialing if matches!(phase, Phase::Ready) => phase = Phase::Dialing,
             CallEvent::Connected if matches!(phase, Phase::Dialing) => phase = Phase::Connected,
+            CallEvent::UpdateQueued { .. } if matches!(phase, Phase::Connected) => {}
             // Early media can contain useful IVR speech before answer metadata.
             CallEvent::Transcript(_) if matches!(phase, Phase::Dialing | Phase::Connected) => {}
             _ => {

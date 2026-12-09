@@ -210,6 +210,22 @@ call/operation ID. The supervised `phone run` command still requires
 duration defaults. For sensitive standalone briefs, use
 `phone run --approve --request-stdin` to avoid process arguments.
 
+### Update a call without redialing
+
+After the recipient answers, use the running operation ID from `switchboard op
+list` to amend that call's brief. Use only instructions approved by the caller.
+
+```sh
+switchboard phone.call.update --ns phone.personal --call-id "$call_id" \
+  --instruction 'The caller now approves the quoted amount for one item.' \
+  --approve-and-apply --json
+```
+
+With the standalone CLI, use `phone update CALL_ID`; it reads the instruction
+from stdin when no text argument is given. A queued receipt means the active
+worker received the change, not that the recipient heard it or took action.
+Updates neither dial a number nor extend the original time limit.
+
 ## Transcripts and privacy
 
 ```sh

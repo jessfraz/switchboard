@@ -1,20 +1,25 @@
 //! The LiveKit SDK lives in a supervised worker. Its wire format is private to
 //! this adapter; callers only see the backend-neutral calling contract.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
-use std::time::Duration;
+use std::{
+    io::{BufRead, BufReader, Read, Write},
+    process::{Child, Command, Stdio},
+    sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender},
+    time::Duration,
+};
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::Config;
-use crate::domain::{ActiveCall, AuthorizedCall, CallBackend, CallEvent, CallRequest};
-use crate::error::CallError;
+use crate::{
+    config::Config,
+    domain::{ActiveCall, AuthorizedCall, CallBackend, CallEvent, CallRequest},
+    error::CallError,
+};
 
 const MAX_EVENT_BYTES: u64 = 1_048_576;
 
 pub struct LiveKitBackend {
+    state_dir: std::path::PathBuf,
     command: std::path::PathBuf,
     arguments: Vec<std::ffi::OsString>,
     settings: Vec<(&'static str, String)>,
@@ -41,12 +46,14 @@ impl LiveKitBackend {
         }
         if let Some(command) = &config.worker_command {
             Self {
+                state_dir: config.state_dir.clone(),
                 command: command.clone(),
                 arguments: config.worker_args.iter().map(Into::into).collect(),
                 settings,
             }
         } else {
             Self {
+                state_dir: config.state_dir.clone(),
                 command: "uv".into(),
                 arguments: vec![
                     "run".into(),
@@ -86,6 +93,7 @@ impl CallBackend for LiveKitBackend {
     fn start(&self, call: &AuthorizedCall) -> Result<Box<dyn ActiveCall>, CallError> {
         let mut command = Command::new(&self.command);
         command.args(&self.arguments).env_clear();
+        command.env("PHONE_STATE_DIR", &self.state_dir);
         // Do not pass transcript identities, other provider credentials, or the
         // caller's whole environment into a model-connected process.
         for name in [
@@ -237,8 +245,10 @@ impl Drop for WorkerProcess {
 mod tests {
     use std::time::Duration;
 
-    use crate::domain::{CallBackend, CallEvent, CallId, CallRequest, TerminationReason};
-    use crate::livekit::LiveKitBackend;
+    use crate::{
+        domain::{CallBackend, CallEvent, CallId, CallRequest, TerminationReason},
+        livekit::LiveKitBackend,
+    };
 
     #[cfg(unix)]
     #[test]
@@ -252,6 +262,7 @@ case "$cancel" in *'"type":"cancel"'*) ;; *) exit 13 ;; esac
 printf '%s\n' '{"protocol_version":1,"type":"completed","reason":"cancelled","remote_hangup_confirmed":true}'
 "#;
         let backend = LiveKitBackend {
+            state_dir: std::env::temp_dir(),
             command: "/bin/sh".into(),
             arguments: vec!["-c".into(), script.into()],
             settings: Vec::new(),

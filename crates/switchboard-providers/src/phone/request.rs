@@ -1,6 +1,40 @@
 use serde::{Deserialize, Serialize};
 use switchboard_core::{Error, Result, ToolArgument, ToolArguments};
 
+pub(crate) struct UpdateRequest<'a> {
+    pub call_id: &'a str,
+    pub instruction: &'a str,
+}
+
+impl<'a> UpdateRequest<'a> {
+    pub fn parse(args: &'a ToolArguments) -> Result<Self> {
+        let call_id = args.value("call-id").unwrap_or_default();
+        let instruction = args.value("instruction").unwrap_or_default();
+        if args.iter().count() != 2
+            || !call_id.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+            || call_id.len() > 80
+            || !call_id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+            || instruction.trim().is_empty()
+            || instruction.len() > 8000
+            || instruction.contains('\0')
+        {
+            return Err(Error::InvalidArguments(
+                "a valid --call-id and --instruction (1 to 8000 bytes) are required".into(),
+            ));
+        }
+        Ok(Self { call_id, instruction })
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UpdateReceipt {
+    pub call_id: String,
+    pub queued: bool,
+}
+
 /// The standalone CLI's input contract. Personal details travel over stdin.
 #[derive(Serialize)]
 pub(crate) struct RunRequest<'a> {

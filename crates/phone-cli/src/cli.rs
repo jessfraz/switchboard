@@ -1,18 +1,24 @@
-use std::ffi::OsString;
-use std::io::{Read, Write};
-use std::path::PathBuf;
-use std::process::ExitCode;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::{
+    ffi::OsString,
+    io::{BufRead, BufReader, Read, Write},
+    path::PathBuf,
+    process::ExitCode,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+};
 
 use clap::{Args, Parser, Subcommand};
 use serde::Serialize;
 
-use crate::config::Config;
-use crate::domain::{AuthorizedCall, CallId, CallRequest, TerminationReason};
-use crate::error::CallError;
-use crate::journal::{Journal, Record};
-use crate::livekit::LiveKitBackend;
+use crate::{
+    config::Config,
+    domain::{AuthorizedCall, CallId, CallRequest, TerminationReason},
+    error::CallError,
+    journal::{Journal, Record},
+    livekit::LiveKitBackend,
+};
 
 #[derive(Parser)]
 #[command(
@@ -35,6 +41,11 @@ enum Command {
     Call(CallArgs),
     /// Make one call. This can contact a third party and incur provider charges.
     Run(RunArgs),
+    /// Approve a new instruction for one connected call. Omit the text to read it from stdin.
+    Update {
+        call_id: CallId,
+        instruction: Option<String>,
+    },
     /// Check local configuration without contacting a provider or placing a call.
     Doctor,
     /// List call IDs or explicitly decrypt their local transcripts.
@@ -196,6 +207,27 @@ fn execute(cli: Cli) -> Result<bool, CallError> {
         // Choosing the standalone `call` command is the user's authorization.
         // The supervised `run` path retains its separate approval requirement.
         Command::Call(args) => run(&config, args.request(&config)?.authorize(true)?, cli.json),
+        Command::Update { call_id, instruction } => {
+            let text = match instruction {
+                Some(value) => value,
+                None => {
+                    let mut value = String::new();
+                    std::io::stdin()
+                        .take(8001)
+                        .read_to_string(&mut value)
+                        .map_err(|_| CallError::InvalidRequest("could not read instruction".into()))?;
+                    value
+                }
+            };
+            queue_update(&config, &call_id, &text)?;
+            #[derive(Serialize)]
+            struct Receipt {
+                call_id: CallId,
+                queued: bool,
+            }
+            print_json(&Receipt { call_id, queued: true }, cli.json)?;
+            Ok(true)
+        }
         Command::Doctor => {
             config.validate_runtime()?;
             crate::journal::check_encryption(&config.transcript_recipient)?;
@@ -249,6 +281,49 @@ fn execute(cli: Cli) -> Result<bool, CallError> {
             Ok(true)
         }
     }
+}
+
+#[cfg(unix)]
+fn queue_update(config: &Config, call_id: &CallId, instruction: &str) -> Result<(), CallError> {
+    use std::{os::unix::net::UnixStream, time::Duration};
+    if instruction.trim().is_empty() || instruction.len() > 8000 || instruction.contains('\0') {
+        return Err(CallError::InvalidRequest(
+            "instruction must contain 1 to 8000 bytes".into(),
+        ));
+    }
+    #[derive(Serialize)]
+    struct Update<'a> {
+        call_id: &'a CallId,
+        instruction: &'a str,
+    }
+    // Resolve the locator first: the namespace path itself can exceed the
+    // operating system's Unix socket path limit.
+    let endpoint = std::fs::read_link(config.state_dir.join(format!(".active-{call_id}")))
+        .map_err(|_| CallError::Update("no active update listener for this call"))?;
+    let mut socket = UnixStream::connect(endpoint).map_err(|_| CallError::Update("call is not accepting updates"))?;
+    let timeout = Some(Duration::from_secs(6));
+    socket
+        .set_read_timeout(timeout)
+        .and_then(|()| socket.set_write_timeout(timeout))
+        .map_err(|_| CallError::Update("could not configure update socket"))?;
+    serde_json::to_writer(&mut socket, &Update { call_id, instruction })
+        .map_err(|_| CallError::Update("could not send the update"))?;
+    socket
+        .write_all(b"\n")
+        .map_err(|_| CallError::Update("could not finish sending the update"))?;
+    let mut response = String::new();
+    BufReader::new(socket.take(32))
+        .read_line(&mut response)
+        .map_err(|_| CallError::Update("update delivery is unconfirmed"))?;
+    if response != "queued\n" {
+        return Err(CallError::Update("the live call did not acknowledge this update"));
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn queue_update(_: &Config, _: &CallId, _: &str) -> Result<(), CallError> {
+    Err(CallError::Update("live updates require a Unix system"))
 }
 
 fn run(config: &Config, authorized: AuthorizedCall, json: bool) -> Result<bool, CallError> {

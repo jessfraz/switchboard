@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 from datetime import timedelta
+from pathlib import Path
 
 import aiohttp
 from google.protobuf.duration_pb2 import Duration
@@ -33,7 +35,18 @@ from livekit_phone.protocol import (
     EventSink,
     Lifecycle,
     Start,
+    UpdateQueued,
 )
+from livekit_phone.updates import LiveBrief, update_listener
+
+
+def disconnect_reason_name(reason: rtc.DisconnectReason.ValueType | None) -> str:
+    if reason is None:
+        return "UNKNOWN_REASON"
+    try:
+        return rtc.DisconnectReason.Name(reason)
+    except ValueError:
+        return f"unrecognized reason {reason}"
 
 
 class Call:
@@ -52,22 +65,21 @@ class Call:
         self.room_name = f"phone-{request.call_id}"
         self.recipient_identity = f"recipient-{request.call_id}"
         self.room = rtc.Room()
+        self.backend_instructions = (
+            call_instructions(request)
+            + "\nYou are the backend handling delegated work for the voice model. "
+            "Respect objections to AI or transcription by ending the call. "
+            "Decline unwanted alternatives and continue the authorized task. "
+            "Use finish_call when the voice model "
+            "has said goodbye and delegates ending the call. Return concise "
+            "answers or instructions for a professional executive assistant, "
+            "never start another task. Carefully check reasoning and calculations. "
+            "Resolve ambiguity only within the authorized task; otherwise "
+            "report the limitation. Provide conclusions and uncertainty, "
+            "never internal deliberation or a spoken reasoning monologue."
+        )
         self.models = create_models(
-            config,
-            http_session,
-            backend_instructions=(
-                call_instructions(request)
-                + "\nYou are the backend handling delegated work for the voice model. "
-                "Respect objections to AI or transcription by ending the call. "
-                "Decline unwanted alternatives and continue the authorized task. "
-                "Use finish_call when the voice model "
-                "has said goodbye and delegates ending the call. Return concise "
-                "answers or instructions for a professional executive assistant, "
-                "never start another task. Carefully check reasoning and calculations. "
-                "Resolve ambiguity only within the authorized task; otherwise "
-                "report the limitation. Provide conclusions and uncertainty, "
-                "never internal deliberation or a spoken reasoning monologue."
-            ),
+            config, http_session, backend_instructions=self.backend_instructions
         )
         self.session = self.models.session
         self.transcript_sync: TranscriptSynchronizer | None = None
@@ -152,17 +164,28 @@ class Call:
 
         @self.room.on("participant_disconnected")
         def on_participant_disconnected(participant: rtc.RemoteParticipant) -> None:
-            if participant.identity == self.recipient_identity:
-                self.recipient_gone = True
-                if self.answered.is_set():
-                    if self.first_agent_utterance.is_set():
-                        self.stop.request("completed", "The recipient ended the call.")
-                    else:
-                        self.stop.request(
-                            "failed", "The recipient hung up before any agent speech."
-                        )
-                else:
-                    self.stop.request("failed", "The destination did not answer.")
+            if participant.identity != self.recipient_identity:
+                return
+            self.recipient_gone = True
+            reason = participant.disconnect_reason
+            status = "before answer"
+            if self.answered.is_set():
+                status = (
+                    "after agent speech"
+                    if self.first_agent_utterance.is_set()
+                    else "after answer, before agent speech"
+                )
+            # Even CLIENT_INITIATED can be a normal hangup from either side.
+            clean_end = (
+                reason == rtc.DisconnectReason.CLIENT_INITIATED
+                and self.answered.is_set()
+                and self.first_agent_utterance.is_set()
+            )
+            self.stop.request(
+                "completed" if clean_end else "failed",
+                f"SIP participant disconnected {status} "
+                f"(LiveKit: {disconnect_reason_name(reason)}).",
+            )
 
         @self.room.on("participant_connected")
         def on_participant_connected(participant: rtc.RemoteParticipant) -> None:
@@ -176,8 +199,11 @@ class Call:
 
         @self.room.on("disconnected")
         def on_disconnected(reason: rtc.DisconnectReason.ValueType) -> None:
-            if not self.stop.event.is_set():
-                self.stop.request("failed", "The call connection was lost.")
+            self.stop.request(
+                "failed",
+                f"The local room disconnected "
+                f"(LiveKit: {disconnect_reason_name(reason)}).",
+            )
 
         @self.room.on("participant_attributes_changed")
         def on_attributes(
@@ -288,8 +314,26 @@ class Call:
         async with asyncio.timeout(50):
             await self.answered.wait()
         self.output.emit(Lifecycle(type="connected"))
-        await self._open_conversation()
-        await self.stop.event.wait()
+        root = os.environ.get("PHONE_STATE_DIR")
+        brief = LiveBrief(duplex, self.backend_instructions)
+
+        def accept_update(text: str) -> None:
+            if self.stop.event.is_set() or self.output.closed:
+                raise ValueError("call is ending")
+            brief.add(text)
+            self.output.emit(UpdateQueued(instruction=text))
+
+        async with contextlib.AsyncExitStack() as stack:
+            if root:
+                await stack.enter_async_context(
+                    update_listener(Path(root), self.request.call_id, accept_update)
+                )
+                duplex.on("openai_server_event_received", brief.on_server_event)
+                stack.callback(
+                    duplex.off, "openai_server_event_received", brief.on_server_event
+                )
+            await self._open_conversation()
+            await self.stop.event.wait()
 
     async def _open_conversation(self) -> None:
         # Native replies can start before the answer event arrives. Any input or

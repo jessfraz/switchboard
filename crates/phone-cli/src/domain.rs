@@ -160,6 +160,7 @@ pub enum CallEvent {
     Dialing,
     Connected,
     Transcript(TranscriptSegment),
+    UpdateQueued { instruction: String },
     ApprovalRequired { reason: String },
     Completed(CallOutcome),
     Error { code: String, message: String },
@@ -178,8 +179,10 @@ pub trait CallBackend {
 
 #[cfg(test)]
 mod tests {
-    use crate::domain::{CallId, CallRequest};
-    use crate::error::CallError;
+    use crate::{
+        domain::{CallId, CallRequest},
+        error::CallError,
+    };
 
     fn request() -> CallRequest {
         CallRequest {

@@ -18,6 +18,8 @@ pub enum CallError {
     Protocol(&'static str),
     #[error("could not send cancellation to the calling backend")]
     Cancellation,
+    #[error("phone update: {0}")]
+    Update(&'static str),
     #[error("could not install cancellation handler")]
     SignalHandler,
     #[error("could not write command output")]
