@@ -74,6 +74,20 @@ impl Fixture {
 }
 
 #[test]
+fn updating_an_ended_call_does_not_dial_or_claim_delivery() {
+    let fixture = Fixture::new("exit 99");
+    let result = Command::new(env!("CARGO_BIN_EXE_phone"))
+        .args(["--config"])
+        .arg(&fixture.config)
+        .args(["update", "finished-call", "Proceed once."])
+        .output()
+        .expect("run phone update");
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("no active update listener"));
+    assert!(!fixture.root.exists());
+}
+
+#[test]
 fn completed_call_keeps_sensitive_text_encrypted_and_refuses_duplicate_id() {
     let fixture = Fixture::new(
         r#"

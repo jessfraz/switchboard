@@ -1,9 +1,9 @@
 {
   "stats": {
-    "tool_count": 783,
-    "curated_count": 29,
+    "tool_count": 784,
+    "curated_count": 30,
     "raw_count": 754,
-    "stable_count": 25,
+    "stable_count": 26,
     "planning_only_count": 4,
     "undoable_count": 1
   },
@@ -50,10 +50,10 @@
     },
     {
       "provider": "phone",
-      "tool_count": 3,
-      "curated_count": 3,
+      "tool_count": 4,
+      "curated_count": 4,
       "raw_count": 0,
-      "stable_count": 3,
+      "stable_count": 4,
       "planning_only_count": 0,
       "undoable_count": 0,
       "doc_path": "docs/reference/providers/phone.md"
@@ -106673,6 +106673,137 @@
         ]
       },
       "doc_path": "reference/#tool=phone.call.run"
+    },
+    {
+      "name": "phone.call.update",
+      "provider": "phone",
+      "kind": "write",
+      "backend": "cli",
+      "summary": "Queue an approved caller instruction for a connected call without redialing",
+      "surface": "curated",
+      "aggregate_read_supported": false,
+      "execution_support": "executable",
+      "undo_support": "none",
+      "status": "stable",
+      "arguments": [
+        {
+          "name": "call-id",
+          "transport": "option",
+          "value_kind": "string",
+          "required": true,
+          "repeated": false
+        },
+        {
+          "name": "instruction",
+          "transport": "option",
+          "value_kind": "string",
+          "required": true,
+          "repeated": false
+        }
+      ],
+      "available_namespaces": [],
+      "notes": [
+        "policy, auth isolation, and audit still apply",
+        "repeat --ns for aggregate reads, writes stay single-namespace",
+        "Permissions: The configured phone namespace supplies provider credentials; no OAuth scopes are requested by catalog discovery."
+      ],
+      "examples": [
+        "switchboard phone.call.update --ns phone.default --draft --call-id example-id --instruction example-id"
+      ],
+      "scope_guidance": [
+        "The configured phone namespace supplies provider credentials; no OAuth scopes are requested by catalog discovery."
+      ],
+      "output_schema": {
+        "type": [
+          "object"
+        ],
+        "description": "Single-namespace execution, including partial results or failed readback with nonzero exit. Draft/plan, aggregate, and failure receipts have separate envelopes. Additional fields remain allowed for forward compatibility.",
+        "properties": {
+          "fields": {
+            "type": [
+              "object"
+            ],
+            "description": "Provider-specific fields; only the execution envelope is described here."
+          },
+          "namespace": {
+            "type": [
+              "string"
+            ]
+          },
+          "refs": {
+            "type": [
+              "array"
+            ],
+            "items": {
+              "type": [
+                "object"
+              ],
+              "properties": {
+                "id": {
+                  "type": [
+                    "string"
+                  ]
+                },
+                "kind": {
+                  "type": [
+                    "string"
+                  ]
+                },
+                "namespace": {
+                  "type": [
+                    "string"
+                  ]
+                },
+                "provider": {
+                  "type": [
+                    "string"
+                  ]
+                }
+              },
+              "required": [
+                "provider",
+                "namespace",
+                "kind",
+                "id"
+              ]
+            }
+          },
+          "schema_version": {
+            "type": [
+              "integer"
+            ]
+          },
+          "status": {
+            "type": [
+              "string"
+            ],
+            "enum": [
+              "executed",
+              "partial"
+            ]
+          },
+          "summary": {
+            "type": [
+              "string"
+            ]
+          },
+          "tool": {
+            "type": [
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "schema_version",
+          "status",
+          "tool",
+          "namespace",
+          "summary",
+          "fields",
+          "refs"
+        ]
+      },
+      "doc_path": "reference/#tool=phone.call.update"
     },
     {
       "name": "phone.doctor",

@@ -11,7 +11,7 @@ use switchboard_core::{
     ToolArgumentSpec, ToolArgumentTransport, ToolArgumentValueKind, ToolDescriptor, ToolKind, ToolOutput, ToolRequest,
 };
 
-use crate::phone::request::{CallResult, DoctorResult, RunRequest, TranscriptList};
+use crate::phone::request::{CallResult, DoctorResult, RunRequest, TranscriptList, UpdateReceipt, UpdateRequest};
 
 pub struct PhoneAdapter {
     tools: Vec<ToolDescriptor>,
@@ -35,6 +35,21 @@ impl PhoneAdapter {
                     BackendKind::Cli,
                 )?
                 .with_arguments(arguments),
+                ToolDescriptor::new(
+                    "phone.call.update",
+                    ToolKind::Write,
+                    "Queue an approved caller instruction for a connected call without redialing",
+                    BackendKind::Cli,
+                )?
+                .with_arguments(
+                    ["call-id", "instruction"]
+                        .into_iter()
+                        .map(|name| {
+                            ToolArgumentSpec::new(name, ToolArgumentTransport::Option, ToolArgumentValueKind::String)
+                                .map(|spec| spec.with_required(true))
+                        })
+                        .collect::<Result<Vec<_>>>()?,
+                ),
                 ToolDescriptor::new(
                     "phone.doctor",
                     ToolKind::Read,
@@ -68,6 +83,10 @@ impl Adapter for PhoneAdapter {
     ) -> Result<PlannedAction> {
         runtime::state_dir(target.namespace.state_dir.as_deref())?;
         let summary = match request.tool.as_str() {
+            "phone.call.update" => {
+                let input = UpdateRequest::parse(&request.args)?;
+                format!("Update active call {}: {}", input.call_id, input.instruction)
+            }
             "phone.call.run" => {
                 let input = RunRequest::parse(&request.args)?;
                 format!(
@@ -91,12 +110,36 @@ impl Adapter for PhoneAdapter {
             action.approval_reason =
                 Some("approve this exact destination, brief, and duration before placing the call".into());
         }
+        if request.tool.as_str() == "phone.call.update" {
+            action.approval_required = true;
+            action.approval_reason = Some("approve the new instruction for this exact call".into());
+        }
         Ok(action)
     }
 
     fn execute(&self, target: &ExecutionTarget, action: &PlannedAction) -> Result<ToolOutput> {
         let mut command = runtime::command(target)?;
         match action.tool.as_str() {
+            "phone.call.update" => {
+                let input = UpdateRequest::parse(&action.args)?;
+                command.args(["update", input.call_id]);
+                let output = runtime::capture(command, input.instruction.as_bytes().to_vec(), Duration::from_secs(15))?;
+                if !output.status.success() {
+                    return Err(Error::Execution(
+                        "live instruction not acknowledged; check whether the call is active before retrying".into(),
+                    ));
+                }
+                let receipt: UpdateReceipt = parse(&output.stdout)?;
+                if receipt.call_id != input.call_id || !receipt.queued {
+                    return Err(Error::Execution("phone returned a mismatched update receipt".into()));
+                }
+                response(
+                    action,
+                    "Connected worker queued the instruction; this does not confirm a spoken or external action",
+                    &receipt,
+                )
+                .map(|output| output.with_effect(OperationEffect::new(false)))
+            }
             "phone.call.run" => {
                 let id = action
                     .operation_id

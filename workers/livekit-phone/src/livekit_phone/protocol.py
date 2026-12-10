@@ -80,6 +80,11 @@ class Transcript(Message):
     interrupted: bool
 
 
+class UpdateQueued(Message):
+    type: Literal["update_queued"] = "update_queued"
+    instruction: str
+
+
 CompletionReason = Literal["completed", "cancelled", "timeout", "failed"]
 
 

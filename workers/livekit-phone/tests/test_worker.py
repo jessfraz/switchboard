@@ -8,9 +8,11 @@ import json
 import os
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import aiohttp
 import pytest
+from livekit import rtc
 from livekit.agents import (
     APIStatusError,
     CloseEvent,
@@ -487,6 +489,60 @@ def test_only_delivered_voicemail_signoff_ends_call(
                 assert await call.cleanup()
 
     asyncio.run(deliver())
+
+
+@pytest.mark.parametrize(
+    ("source", "cause", "answered", "expected"),
+    [
+        ("sip", rtc.DisconnectReason.MEDIA_FAILURE, True, "failed"),
+        ("sip", rtc.DisconnectReason.CLIENT_INITIATED, True, "completed"),
+        ("sip", rtc.DisconnectReason.USER_REJECTED, False, "failed"),
+        ("sip", None, True, "failed"),
+        ("room", rtc.DisconnectReason.SIGNAL_CLOSE, True, "failed"),
+    ],
+)
+def test_disconnect_records_source_and_cause(
+    source: str,
+    cause: rtc.DisconnectReason.ValueType | None,
+    answered: bool,
+    expected: str,
+) -> None:
+    async def disconnect() -> None:
+        config = Config(
+            url="wss://test.livekit.cloud",
+            api_key="key",
+            api_secret="offline-not-a-secret-at-least-32-characters",
+            trunk_id="trunk",
+            openai_api_key="offline-not-a-real-key",
+        )
+        stop = Stop()
+        async with aiohttp.ClientSession() as http_session:
+            call = Call(
+                start_request(), config, stop, EventSink(io.StringIO()), http_session
+            )
+            try:
+                if answered:
+                    call.answered.set()
+                    call.first_agent_utterance.set()
+                if source == "sip":
+                    participant = SimpleNamespace(
+                        identity=call.recipient_identity, disconnect_reason=cause
+                    )
+                    call.room.emit("participant_disconnected", participant)
+                else:
+                    call.room.emit("disconnected", cause)
+                assert stop.reason == expected
+                assert stop.summary is not None
+                assert source in stop.summary.lower()
+                name = rtc.DisconnectReason.Name(
+                    cause or rtc.DisconnectReason.UNKNOWN_REASON
+                )
+                assert name in stop.summary
+                assert "recipient ended" not in stop.summary.lower()
+            finally:
+                await call.cleanup()
+
+    asyncio.run(disconnect())
 
 
 def test_events_are_valid_ndjson_without_null_summary() -> None:

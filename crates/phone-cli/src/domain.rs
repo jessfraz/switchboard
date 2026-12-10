@@ -73,8 +73,8 @@ pub struct CallRequest {
     pub max_duration_seconds: u64,
 }
 
-fn default_duration() -> u64 {
-    600
+pub(crate) fn default_duration() -> u64 {
+    3600
 }
 
 pub struct AuthorizedCall(CallRequest);
@@ -160,6 +160,7 @@ pub enum CallEvent {
     Dialing,
     Connected,
     Transcript(TranscriptSegment),
+    UpdateQueued { instruction: String },
     ApprovalRequired { reason: String },
     Completed(CallOutcome),
     Error { code: String, message: String },
@@ -178,8 +179,10 @@ pub trait CallBackend {
 
 #[cfg(test)]
 mod tests {
-    use crate::domain::{CallId, CallRequest};
-    use crate::error::CallError;
+    use crate::{
+        domain::{CallId, CallRequest},
+        error::CallError,
+    };
 
     fn request() -> CallRequest {
         CallRequest {
